@@ -1,50 +1,66 @@
-"""Dokumanlar ile ilgili endpoint'ler."""
+"""Dokuman endpoint'leri."""
 
-from datetime import datetime
-from typing import Any
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from fastapi import APIRouter, HTTPException, status
-
+from docmind_api.database import get_db
+from docmind_api.models import Document
 from docmind_api.schemas import DocumentCreate, DocumentRead
 
 router = APIRouter(prefix="/documents", tags=["documents"])
-_db: dict[int, dict[str, Any]] = {}
-_next_id: int = 1
 
 
 @router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
-def create_document(payload: DocumentCreate) -> DocumentRead:
+def create_document(
+    payload: DocumentCreate,
+    db: Session = Depends(get_db),
+) -> Document:
     """Yeni dokuman olusturur."""
-    global _next_id
-    kayit: dict[str, Any] = {
-        "id": _next_id,
-        "title": payload.title,
-        "content": payload.content,
-        "created_at": datetime.now(),
-    }
-    _db[_next_id] = kayit
-    _next_id += 1
-    return DocumentRead.model_validate(kayit)
+    doc = Document(title=payload.title, content=payload.content)
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+    return doc
 
 
 @router.get("", response_model=list[DocumentRead])
-def list_documents(skip: int = 0, limit: int = 10) -> list[DocumentRead]:
-    """Tum dokumanlari listeler."""
-    kayitlar = list(_db.values())[skip : skip + limit]
-    return [DocumentRead.model_validate(k) for k in kayitlar]
+def list_documents(
+    skip: int = 0,
+    limit: int = 10,
+    db: Session = Depends(get_db),
+) -> list[Document]:
+    """Dokumanlari listeler."""
+    stmt = select(Document).offset(skip).limit(limit)
+    return list(db.scalars(stmt).all())
 
 
 @router.get("/{document_id}", response_model=DocumentRead)
-def get_document(document_id: int) -> DocumentRead:
-    """Tek bir dokuman getirir."""
-    if document_id not in _db:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dokuman bulunamadi")
-    return DocumentRead.model_validate(_db[document_id])
+def get_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+) -> Document:
+    """Tek dokuman getirir."""
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Dokuman bulunamadi: {document_id}",
+        )
+    return doc
 
 
-@router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(document_id: int) -> None:
-    """dokuman siler."""
-    if document_id not in _db:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dokuman bulunamadi")
-    del _db[document_id]
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+) -> None:
+    """Dokuman siler."""
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Dokuman bulunamadi: {document_id}",
+        )
+    db.delete(doc)
+    db.commit()
