@@ -1,12 +1,12 @@
 """Dokuman endpoint'leri."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from docmind_api import service
 from docmind_api.database import get_db
-from docmind_api.models import Document
-from docmind_api.schemas import DocumentCreate, DocumentRead
+from docmind_api.models import Chunk, Document
+from docmind_api.schemas import ChunkRead, DocumentCreate, DocumentRead
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -17,11 +17,7 @@ def create_document(
     db: Session = Depends(get_db),
 ) -> Document:
     """Yeni dokuman olusturur."""
-    doc = Document(title=payload.title, content=payload.content)
-    db.add(doc)
-    db.commit()
-    db.refresh(doc)
-    return doc
+    return service.create_document(db, payload)
 
 
 @router.get("", response_model=list[DocumentRead])
@@ -31,8 +27,7 @@ def list_documents(
     db: Session = Depends(get_db),
 ) -> list[Document]:
     """Dokumanlari listeler."""
-    stmt = select(Document).offset(skip).limit(limit)
-    return list(db.scalars(stmt).all())
+    return service.list_documents(db, skip, limit)
 
 
 @router.get("/{document_id}", response_model=DocumentRead)
@@ -41,13 +36,7 @@ def get_document(
     db: Session = Depends(get_db),
 ) -> Document:
     """Tek dokuman getirir."""
-    doc = db.get(Document, document_id)
-    if doc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Dokuman bulunamadi: {document_id}",
-        )
-    return doc
+    return service.get_document(db, document_id)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -55,12 +44,27 @@ def delete_document(
     document_id: int,
     db: Session = Depends(get_db),
 ) -> None:
-    """Dokuman siler."""
-    doc = db.get(Document, document_id)
-    if doc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Dokuman bulunamadi: {document_id}",
-        )
-    db.delete(doc)
-    db.commit()
+    """Dokumani siler."""
+    service.delete_document(db, document_id)
+
+
+@router.post(
+    "/{document_id}/chunks",
+    response_model=list[ChunkRead],
+    status_code=status.HTTP_201_CREATED,
+)
+def chunk_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+) -> list[Chunk]:
+    """Dokumani parcalara boler ve kaydeder."""
+    return service.chunk_document(db, document_id)
+
+
+@router.get("/{document_id}/chunks", response_model=list[ChunkRead])
+def list_chunks(
+    document_id: int,
+    db: Session = Depends(get_db),
+) -> list[Chunk]:
+    """Bir dokumanin parcalarini listeler."""
+    return service.list_chunks(db, document_id)
