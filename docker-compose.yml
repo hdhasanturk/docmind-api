@@ -1,0 +1,16 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DEBUG: "false"
+      DEFAULT_CHUNK_SIZE: "500"
+      DEFAULT_OVERLAP: "50"
+      DATABASE_URL: "sqlite:////app/data/docmind.db"
+    volumes:
+      - docmind_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  docmind_data:
